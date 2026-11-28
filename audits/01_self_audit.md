@@ -1,4 +1,4 @@
-# Self-Audit — Analyst Rating Event Study
+# Self-audit of the HW8 v0 prototype
 
 **Project:** The Team Today  
 **Checkpoint:** HW8 — v0 end-to-end  

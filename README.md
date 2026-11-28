@@ -212,7 +212,7 @@ The_Team_Today/
 ├── docs/                       # hand_checks.md, dashboard_mockup.png (AI-generated mockup, not a result)
 ├── dashboard/                  # Streamlit dashboard: app.py (entry point), ui_*.py, tests/test_app.py
 ├── .streamlit/config.toml      # dashboard colours
-├── audits/                     # self-audit
+├── audits/                     # self-audits, instructor audits and our responses (01 to 07)
 └── dev/                        # HW8 prototype (pipeline.py, HW8_Data.ipynb) and its data/outputs, kept for the record
 ```
 
