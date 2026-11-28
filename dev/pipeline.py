@@ -1,7 +1,7 @@
 """
 Reproducible analyst-rating event study pipeline.
 
-This script preserves the workflow in notebooks/HW8_Data.ipynb.
+This script preserves the workflow in dev/HW8_Data.ipynb.
 Run from the repository root with: python run_all.py
 """
 
