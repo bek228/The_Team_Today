@@ -17,6 +17,15 @@ TERM_LABELS = {"const": "Constant (downgrade, not near earnings)", "upgrade": "U
 
 
 # ---------------------------------------------------------------- shared bits
+def show_takeaway(key, nested=False, **values):
+    """A takeaway box. Streamlit cannot put an expander inside an expander, so inside one it is a subheading."""
+    if nested:
+        st.markdown("**Takeaway: what this means**")
+        st.markdown(T.TEXT[key].format(**values))
+    else:
+        T.show(key, **values)
+
+
 def sample_descriptions(summ):
     ew = summ.get("earnings_window_trading_days", "")
     paths = D.table("car_by_day.csv")
@@ -468,22 +477,6 @@ def page_results():
         else:
             st.info("`car_by_day.csv` has no near_earnings / no_earnings rows.")
 
-    models = list(dict.fromkeys(reg["model"]))
-    c1, c2 = st.columns([3, 2], gap="large")
-    with c2:
-        model = st.radio("Regression", models, key="res_reg", index=next(
-            (i for i, m in enumerate(models) if m.startswith("signed")), 0),
-            format_func=lambda m: "Signed CAR (direction of the call)" if m.startswith("signed") else "Raw CAR")
-        st.markdown(earnings_regression_text(reg))
-    with c1:
-        st.markdown("##### One regression with both effects: coefficients and 95% intervals")
-        r = reg[reg["model"] == model]
-        coefs = pd.DataFrame({"label": r["term"].map(lambda t: TERM_LABELS.get(t, t)), "coef": r["coef"],
-                              "lo": r["coef"] - 1.96 * r["se"], "hi": r["coef"] + 1.96 * r["se"],
-                              "p_value": r["p_value"]})
-        C.show(C.coef_plot(coefs), key="res_coef")
-        st.caption("Intervals are coefficient plus or minus 1.96 clustered standard errors. Source: "
-                   "`outputs/tables/earnings_regression.csv`.")
     with st.expander("Earnings comparison as a table"):
         st.dataframe(pd.DataFrame({
             "Direction": ec["direction"].str.capitalize(), "Earnings": ec["earnings"], "n": ec["n"].astype(int),
@@ -491,16 +484,33 @@ def page_results():
             "95% CI": [D.ci(lo, hi) for lo, hi in zip(ec["ci_lo_pct"], ec["ci_hi_pct"])]}),
             hide_index=True, width="stretch")
 
-    st.divider()
-    st.subheader("Robustness: CAR[-1,+1] under other choices")
-    rb = D.table("robustness.csv")
-    rbc = rb.assign(ci_lo_pct=rb["mean_pct"] - 1.96 * rb["se_pct"], ci_hi_pct=rb["mean_pct"] + 1.96 * rb["se_pct"])
-    C.show(C.forest(rbc), key="res_forest")
-    st.caption("Each row changes one choice (benchmark, day-0 rule, sample, unit, or how standard errors are "
-               "computed). Dots are means, lines are 95% intervals (mean plus or minus 1.96 SE). "
-               "Source: `outputs/tables/robustness.csv`.")
-    robustness_takeaway(rb)
-    with st.expander("Robustness as a table"):
+    with st.expander("Regression: both effects at once", expanded=False):
+        models = list(dict.fromkeys(reg["model"]))
+        c1, c2 = st.columns([3, 2], gap="large")
+        with c2:
+            model = st.radio("Regression", models, key="res_reg", index=next(
+                (i for i, m in enumerate(models) if m.startswith("signed")), 0),
+                format_func=lambda m: "Signed CAR (direction of the call)" if m.startswith("signed") else "Raw CAR")
+            st.markdown(earnings_regression_text(reg))
+        with c1:
+            st.markdown("##### One regression with both effects: coefficients and 95% intervals")
+            r = reg[reg["model"] == model]
+            coefs = pd.DataFrame({"label": r["term"].map(lambda t: TERM_LABELS.get(t, t)), "coef": r["coef"],
+                                  "lo": r["coef"] - 1.96 * r["se"], "hi": r["coef"] + 1.96 * r["se"],
+                                  "p_value": r["p_value"]})
+            C.show(C.coef_plot(coefs), key="res_coef")
+            st.caption("Intervals are coefficient plus or minus 1.96 clustered standard errors. Source: "
+                       "`outputs/tables/earnings_regression.csv`.")
+
+    with st.expander("Robustness: the answer under other choices", expanded=False):
+        rb = D.table("robustness.csv")
+        rbc = rb.assign(ci_lo_pct=rb["mean_pct"] - 1.96 * rb["se_pct"], ci_hi_pct=rb["mean_pct"] + 1.96 * rb["se_pct"])
+        C.show(C.forest(rbc), key="res_forest")
+        st.caption("Each row changes one choice (benchmark, day-0 rule, sample, unit, or how standard errors are "
+                   "computed). Dots are means, lines are 95% intervals (mean plus or minus 1.96 SE). "
+                   "Source: `outputs/tables/robustness.csv`.")
+        robustness_takeaway(rb, nested=True)
+        st.markdown("**Robustness as a table**")
         st.dataframe(pd.DataFrame({
             "Specification": rb["spec"], "Direction": rb["direction"].str.capitalize(),
             "n": rb["n"].astype(int), "Mean CAR[-1,+1]": rb["mean_pct"].map(D.pct),
@@ -544,7 +554,7 @@ def results_takeaway(ws, sample):
            drift=T.DRIFT[bool(no_drift)], extra=T.SAMPLE_NOTE.get(sample, ""))
 
 
-def robustness_takeaway(rb):
+def robustness_takeaway(rb, nested=False):
     """Takeaway box under the robustness chart: do the signs hold in every row with data?"""
     rows = rb.dropna(subset=["mean_pct"])
     right_sign = ((rows["direction"] == "upgrade") & (rows["mean_pct"] > 0)) | \
@@ -557,8 +567,8 @@ def robustness_takeaway(rb):
                      "the call; read those rows with care.")
     t2 = two_way_t(rb)
     small = robustness_row(rb, "clean, no other rating change in the estimation window")
-    T.show("results_robust", sign_text=sign_text, t_up=f"{t2['upgrade']:.1f}", t_dn=f"{t2['downgrade']:.1f}",
-           n_small=int(small["n"].sum()))
+    show_takeaway("results_robust", nested, sign_text=sign_text, t_up=f"{t2['upgrade']:.1f}",
+                  t_dn=f"{t2['downgrade']:.1f}", n_small=int(small["n"].sum()))
 
 
 # ---------------------------------------------------------------- 4. Broker leaderboard
@@ -611,52 +621,43 @@ def page_brokers():
     ref = (sub["n"] * sub["mean_pct"]).sum() / sub["n"].sum()   # call-weighted = mean over all calls
     se10 = D.num(summ, "se_of_broker_mean_at_n10_pp")
 
-    tab_rank, tab_noise, tab_std = st.tabs(["Ranking", "Noise shrinks with more calls", "Raw vs scaled order"])
-    with tab_rank:
-        if ranked.empty:
-            st.info("No broker meets the minimum number of calls in this sample and direction.")
-        else:
-            C.show(C.broker_dots(ranked, direction, ref_mean=ref), key="lb_dots")
-        col_rule, col_text = st.columns(2, gap="large")
-        with col_rule:
-            st.markdown(
-                f"**Minimum calls rule.** Only brokers with at least {min_calls} calls in a direction are ranked. "
-                "Because small averages are noisy, the order uses a **shrunk mean** (diamonds) that pulls each "
-                "broker toward the overall average; the less data a broker has, the more it is pulled."
-            )
-            if not ranked.empty:
-                st.markdown(
-                    f"{int(((ranked['ci_lo_pct'] <= ref) & (ranked['ci_hi_pct'] >= ref)).sum())} of {len(ranked)} "
-                    "intervals include the dashed line (the average over all calls in this sample).")
-        with col_text:
-            st.markdown(
-                f"A third test, Kruskal-Wallis, compares whole distributions (ranks), not averages. Here it gives "
-                f"{D.p_eq(p['kw'])}. It can reject even when averages are equal, because returns have fat tails "
-                "and brokers differ in spread (some cover volatile stocks, some call right after earnings). "
-                f"The estimated spread of brokers' true averages (tau) is {p['tau']:.2f} percentage points, "
-                f"{'small next to' if p['tau'] < se10 else 'compared with'} the noise in one broker's average at "
-                f"n = 10 ({se10:.2f} points of standard error)."
-            )
-            st.caption("Dots: each broker's average CAR[-1,+1] with a 95% confidence interval. "
-                       "Source: `outputs/tables/broker_leaderboard.csv`.")
-        T.show("brokers_rank", min_calls=min_calls)
-    with tab_noise:
-        col_chart, col_text = st.columns([3, 2], gap="large")
-        with col_chart:
-            C.show(C.broker_noise(sub, direction, min_calls, ref_mean=ref, sd_pct=se10 * np.sqrt(10)),
-                   key="lb_noise")
-        with col_text:
-            st.markdown(
-                "Each dot is one broker in this sample and direction, including those with too few calls to be "
-                "ranked (grey). The most extreme averages come from brokers with only a few calls. With more "
-                "calls, averages pull in toward the overall average (dashed line)."
-            )
-            st.caption(f"Dotted lines: the overall average plus or minus 1.96 x {se10 * np.sqrt(10):.2f} / "
-                       "sqrt(calls), where "
-                       f"{se10 * np.sqrt(10):.2f}% is the standard deviation of CAR[-1,+1] over all calls "
-                       "(from `se_of_broker_mean_at_n10_pp` in `sample_summary.csv`, times sqrt(10)). A rough "
-                       "guide to how far a broker's average can stray by chance.")
-    with tab_std:
+    # visible by default: ranking chart, minimum-calls rule, noise scatter
+    if ranked.empty:
+        st.info("No broker meets the minimum number of calls in this sample and direction.")
+    else:
+        C.show(C.broker_dots(ranked, direction, ref_mean=ref), key="lb_dots")
+    st.markdown(
+        f"**Minimum calls rule.** Only brokers with at least {min_calls} calls in a direction are ranked. "
+        "Because small averages are noisy, the order uses a **shrunk mean** (diamonds) that pulls each "
+        "broker toward the overall average; the less data a broker has, the more it is pulled."
+    )
+    if not ranked.empty:
+        st.markdown(
+            f"{int(((ranked['ci_lo_pct'] <= ref) & (ranked['ci_hi_pct'] >= ref)).sum())} of {len(ranked)} "
+            "intervals include the dashed line (the average over all calls in this sample).")
+    st.caption("Dots: each broker's average CAR[-1,+1] with a 95% confidence interval. "
+               "Source: `outputs/tables/broker_leaderboard.csv`.")
+    T.show("brokers_rank", min_calls=min_calls)
+
+    st.markdown("##### Noise shrinks with more calls")
+    col_chart, col_text = st.columns([3, 2], gap="large")
+    with col_chart:
+        C.show(C.broker_noise(sub, direction, min_calls, ref_mean=ref, sd_pct=se10 * np.sqrt(10)),
+               key="lb_noise")
+    with col_text:
+        st.markdown(
+            "Each dot is one broker in this sample and direction, including those with too few calls to be "
+            "ranked (grey). The most extreme averages come from brokers with only a few calls. With more "
+            "calls, averages pull in toward the overall average (dashed line)."
+        )
+        st.caption(f"Dotted lines: the overall average plus or minus 1.96 x {se10 * np.sqrt(10):.2f} / "
+                   "sqrt(calls), where "
+                   f"{se10 * np.sqrt(10):.2f}% is the standard deviation of CAR[-1,+1] over all calls "
+                   "(from `se_of_broker_mean_at_n10_pp` in `sample_summary.csv`, times sqrt(10)). A rough "
+                   "guide to how far a broker's average can stray by chance.")
+
+    with st.expander("More checks on the broker ranking", expanded=False):
+        st.markdown("**Raw vs scaled order**")
         sd = D.table("broker_leaderboard_standardized.csv")
         s_std = sd[(sd["sample"] == sample) & (sd["direction"] == direction) & sd["meets_min_n"]]
         both = ranked[["broker", "n", "rank"]].merge(s_std[["broker", "rank"]], on="broker",
@@ -678,18 +679,29 @@ def page_brokers():
             st.caption("Source: `outputs/tables/broker_leaderboard.csv`, "
                        "`broker_leaderboard_standardized.csv` and `broker_rank_stability.csv`.")
 
-    show_all = st.checkbox(f"Also list brokers with fewer than {min_calls} calls (not ranked)", key="lb_unranked")
-    tbl = pd.concat([ranked, sub[~sub["meets_min_n"]].sort_values("n", ascending=False)]) if show_all else ranked
-    st.dataframe(pd.DataFrame({
-        "Order": tbl["rank"].astype("Int64"),
-        "Broker": tbl["broker"], "Calls": tbl["n"].astype(int),
-        "Mean CAR[-1,+1]": tbl["mean_pct"].map(D.pct),
-        "95% CI": [D.ci(lo, hi) if not pd.isna(lo) else "n/a" for lo, hi in zip(tbl["ci_lo_pct"], tbl["ci_hi_pct"])],
-        "Shrunk mean": tbl["shrunk_mean_pct"].map(D.pct),
-        "Share near earnings": tbl["share_near_earnings_pct"].map(lambda x: f"{x:.0f}%"),
-    }), hide_index=True, width="stretch")
+        st.markdown("**Kruskal-Wallis and tau**")
+        st.markdown(
+            f"A third test, Kruskal-Wallis, compares whole distributions (ranks), not averages. Here it gives "
+            f"{D.p_eq(p['kw'])}. It can reject even when averages are equal, because returns have fat tails "
+            "and brokers differ in spread (some cover volatile stocks, some call right after earnings). "
+            f"The estimated spread of brokers' true averages (tau) is {p['tau']:.2f} percentage points, "
+            f"{'small next to' if p['tau'] < se10 else 'compared with'} the noise in one broker's average at "
+            f"n = 10 ({se10:.2f} points of standard error)."
+        )
 
-    with st.expander("All equality tests"):
+        st.markdown("**Broker table**")
+        show_all = st.checkbox(f"Also list brokers with fewer than {min_calls} calls (not ranked)", key="lb_unranked")
+        tbl = pd.concat([ranked, sub[~sub["meets_min_n"]].sort_values("n", ascending=False)]) if show_all else ranked
+        st.dataframe(pd.DataFrame({
+            "Order": tbl["rank"].astype("Int64"),
+            "Broker": tbl["broker"], "Calls": tbl["n"].astype(int),
+            "Mean CAR[-1,+1]": tbl["mean_pct"].map(D.pct),
+            "95% CI": [D.ci(lo, hi) if not pd.isna(lo) else "n/a" for lo, hi in zip(tbl["ci_lo_pct"], tbl["ci_hi_pct"])],
+            "Shrunk mean": tbl["shrunk_mean_pct"].map(D.pct),
+            "Share near earnings": tbl["share_near_earnings_pct"].map(lambda x: f"{x:.0f}%"),
+        }), hide_index=True, width="stretch")
+
+        st.markdown("**All equality tests**")
         st.dataframe(pd.DataFrame({
             "Sample": eq["sample"], "Direction": eq["direction"], "Test": eq["test"],
             "Brokers": eq["n_brokers"], "Calls": eq["n_obs"], "Statistic": eq["statistic"].round(2),
@@ -697,7 +709,8 @@ def page_brokers():
             hide_index=True, width="stretch")
         st.caption("Each test asks whether all ranked brokers have the same CAR[-1,+1]. "
                    "Source: `outputs/tables/broker_equality_test.csv`.")
-    with st.expander("Scaled-CAR order as a table"):
+
+        st.markdown("**Scaled-CAR order as a table**")
         s = s_std.sort_values("rank")
         st.markdown("The value is in units of the stock's 3-day noise, not percent.")
         st.dataframe(pd.DataFrame({
@@ -705,7 +718,8 @@ def page_brokers():
             "Mean scaled CAR": s["mean_scar"].round(2), "t": s["t_stat"].round(1)}),
             hide_index=True, width="stretch")
         st.caption("Source: `outputs/tables/broker_leaderboard_standardized.csv`.")
-    with st.expander("How stable is the order? (all samples)"):
+
+        st.markdown("**How stable is the order? (all samples)**")
         rs = D.table("broker_rank_stability.csv")
         st.dataframe(pd.DataFrame({
             "Sample": rs["sample"], "Direction": rs["direction"], "Brokers": rs["n_brokers"],
@@ -714,7 +728,8 @@ def page_brokers():
             hide_index=True, width="stretch")
         st.caption("Spearman correlation between the raw and the scaled order. "
                    "Source: `outputs/tables/broker_rank_stability.csv`.")
-    with st.expander("Limits of this study"):
+
+        st.markdown("**Limits of this study**")
         threats(summ)
 
 

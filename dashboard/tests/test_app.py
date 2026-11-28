@@ -70,6 +70,24 @@ def test_every_page_renders():
         assert charts(at) >= MIN_CHARTS[page], f"{page}: {charts(at)} Plotly charts, expected {MIN_CHARTS[page]}"
 
 
+def test_closed_sections():
+    """The Results and broker pages tuck detail into closed expanders; the content must still be on the page."""
+    import ui_takeaways
+    at = goto(fresh(), "Results")
+    labels = {e.label: e for e in at.expander}
+    for lab in ["Regression: both effects at once", "Robustness: the answer under other choices"]:
+        assert lab in labels, f"Results: missing expander {lab!r}"
+        assert not labels[lab].proto.expanded, f"Results: {lab!r} should be closed by default"
+    robust = "\n".join(m.value for m in labels["Robustness: the answer under other choices"].markdown)
+    assert ui_takeaways.TEXT["results_robust"].split("{")[0] in robust, "robustness takeaway not reachable"
+    at = goto(at, "Broker leaderboard")
+    labels = {e.label: e for e in at.expander}
+    lab = "More checks on the broker ranking"
+    assert lab in labels, f"Broker leaderboard: missing expander {lab!r}"
+    assert not labels[lab].proto.expanded, f"{lab!r} should be closed by default"
+    assert at.get("expander") and sum(1 for e in at.expander if e.label == lab) == 1
+
+
 def test_results_samples():
     at = goto(fresh(), "Results")
     box = at.selectbox(key="res_sample")
@@ -274,7 +292,9 @@ def takeaways(at):
 
 def test_takeaways():
     """Each page shows its takeaway boxes, and the numbers in them equal the tables (and follow the controls)."""
-    expected = {"Introduction": 1, "Methodology": 3, "Results": 3, "Broker leaderboard": 2, "Explore": 1}
+    # Results: the robustness takeaway sits inside the closed "Robustness" expander, where Streamlit cannot
+    # nest another expander, so it is shown as a subheading there (see test_closed_sections) and not counted here.
+    expected = {"Introduction": 1, "Methodology": 3, "Results": 2, "Broker leaderboard": 2, "Explore": 1}
     ws = pd.read_csv(TABLES / "window_summary.csv")
     rb = pd.read_csv(TABLES / "robustness.csv").set_index(["spec", "direction"])
     ec = pd.read_csv(TABLES / "earnings_comparison.csv").set_index(["direction", "earnings"])
