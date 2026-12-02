@@ -517,6 +517,65 @@ def page_results():
             "SE": rb["se_pct"].map(lambda x: f"{x:.2f}"), "t": rb["t_stat"].round(1)}),
             hide_index=True, width="stretch")
 
+    research_context(summ, ws, ec)
+
+
+def research_context(summ, ws, ec):
+    """Short section: how the results compare to published work, what limits them, what more data would show."""
+    c = ws[ws["sample"] == "clean"].set_index(["window", "direction"])
+    up, dn = c.loc[("[-1,+1]", "upgrade")], c.loc[("[-1,+1]", "downgrade")]
+    pu, pd_ = c.loc[("[+2,+20]", "upgrade")], c.loc[("[+2,+20]", "downgrade")]
+    e = ec.set_index(["direction", "earnings"])
+    e_up, ne_up = e.loc[("upgrade", "earnings overlap"), "mean_pct"], e.loc[("upgrade", "no earnings overlap"), "mean_pct"]
+    med = D.num(summ, "median_calls_per_broker_direction", int)
+    n_ok, n_all = (D.num(summ, "n_broker_directions_with_min_calls", int),
+                   D.num(summ, "n_broker_directions", int))
+    se10 = D.num(summ, "se_of_broker_mean_at_n10_pp")
+    n_firms, min_n = D.num(summ, "n_firms", int), D.num(summ, "min_broker_calls", int)
+
+    st.divider()
+    st.subheader("How this compares to earlier research")
+    st.caption("Published studies described in general terms; we did not rerun their tests. Every number in "
+               "this section is ours, from `outputs/tables/`.")
+    st.markdown(
+        f"- **Prices react to calls.** Classic studies of U.S. rating changes, such as Womack (1996), found "
+        f"three-day reactions in the same direction as ours, and larger. Ours: {D.pct(up['mean_pct'])} for "
+        f"upgrades and {D.pct(dn['mean_pct'])} for downgrades (clean sample, CAR[-1,+1]). A smaller reaction "
+        f"fits our sample: the {n_firms} most-traded U.S. stocks, followed by many analysts, in a recent period.\n"
+        f"- **No drift.** Womack also found prices kept moving for weeks, mostly after downgrades. We find no "
+        f"drift over days +2 to +20 ({D.pct(pu['mean_pct'])} and {D.pct(pd_['mean_pct'])}, t = "
+        f"{pu['t_stat']:.1f} and {pd_['t_stat']:.1f}).\n"
+        f"- **News around the call.** Later work (Altınkılıç and Hansen, 2009; Loh and Stulz, 2011) found that "
+        f"much of the apparent reaction comes from other news released around the call, and that only a "
+        f"minority of rating changes move prices on their own. Our earnings split points the same way: upgrades "
+        f"near earnings average {D.pct(e_up)}, against {D.pct(ne_up)} without.\n"
+        f"- **Does the broker matter?** Studies with far larger samples find that calls from bigger brokers and "
+        f"better-known analysts move prices more (for example Stickel, 1995). Our data can neither confirm nor "
+        f"rule this out, for the reasons below."
+    )
+    col_lim, col_more = st.columns(2, gap="large")
+    with col_lim:
+        st.markdown("##### What limits our answer")
+        st.markdown(
+            f"- **{n_firms} firms.** The size we proposed, using free Yahoo Finance data, which has gaps and "
+            f"leaves out firms that no longer trade.\n"
+            f"- **Few calls per broker.** The typical broker made {med} calls in a direction; only {n_ok} of "
+            f"{n_all} broker-direction pairs reach our {min_n}-call minimum. At {min_n} calls, a broker's "
+            f"average still has a standard error of about {se10:.2f} points, more than the average reaction "
+            f"itself.\n"
+            f"- **Daily prices only.** We cannot tell whether the price moved before or after the call within "
+            f"the same day."
+        )
+    with col_more:
+        st.markdown("##### What more data would clarify")
+        st.markdown(
+            "- **More firms and a longer history.** Calls per broker grow with the sample, so broker intervals "
+            "would narrow enough to test whether broker differences are real.\n"
+            "- **A research-grade ratings database** (such as I/B/E/S) with exact announcement times, instead "
+            "of Yahoo's.\n"
+            "- **Intraday prices,** to separate the call from news released the same day."
+        )
+
 
 def earnings_regression_text(reg):
     sig = reg[reg["model"].str.startswith("signed")].set_index("term")
